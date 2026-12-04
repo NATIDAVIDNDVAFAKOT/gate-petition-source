@@ -224,14 +224,103 @@ async def main():
             await ad.wait_for_timeout(200)
         ok("deleted answer disappears and the counts update", await ad.inner_text("#a-no") == "0" and await ad.inner_text("#a-pending") == "106")
 
+        # ---------------- accounts: my password, users, roles ----------------
+        def code_for(secret, shift=0):
+            key = base64.b32decode(secret + "=" * ((8 - len(secret) % 8) % 8))
+            mac = hmac.new(key, struct.pack(">Q", int(time.time() // 30) + shift), hashlib.sha1).digest()
+            o = mac[-1] & 15
+            return str((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 1000000).zfill(6)
+        async def until(check, tries=40):
+            for _ in range(tries):
+                if await check(): return True
+                await ad.wait_for_timeout(200)
+            return False
+
+        async def one_user_row(): return await ad.locator("#u-rows > tr").count() == 1
+        ok("an admin sees the users card with their own account", await ad.is_visible("#users-card") and await until(one_user_row)
+           and "החשבון שלך" in await ad.inner_text("#u-rows") and USER in await ad.inner_text("#u-rows"))
+        ok("the password form shows which account it changes", await ad.input_value("#pw-user") == USER)
+
+        await ad.fill("#u-name", "viewer.e2e"); await ad.click("#u-add")
+        ok("adding a user without my password is stopped with an explanation", await ad.is_visible("#err-users") and "הסיסמה שלך" in await ad.inner_text("#err-users"))
+        await ad.fill("#u-pass", "not-my-password"); await ad.click("#u-add"); await ad.wait_for_selector("#err-users:not([hidden])")
+        async def wrong_pw_shown(): return "שגויה" in await ad.inner_text("#err-users")
+        ok("a wrong password is refused and nothing is added", await until(wrong_pw_shown) and await ad.locator("#u-rows > tr").count() == 1)
+        await ad.fill("#u-name", "Bad Name"); await ad.fill("#u-pass", PASS); await ad.click("#u-add")
+        ok("an invalid username is caught", "לא תקין" in await ad.inner_text("#err-users"))
+        await ad.fill("#u-name", "viewer.e2e"); await ad.select_option("#u-role", "viewer"); await ad.fill("#u-pass", PASS); await ad.click("#u-add")
+        await ad.wait_for_selector("#u-result:not([hidden])", timeout=8000)
+        temp = (await ad.inner_text("#u-temp")).strip()
+        async def two_user_rows(): return await ad.locator("#u-rows > tr").count() == 2
+        ok("adding a viewer shows a one-time password and the new row", len(temp) == 16 and temp.isalnum() and await until(two_user_rows)
+           and "viewer.e2e" in await ad.inner_text("#u-result-text") and "צופה" in await ad.inner_text("#u-rows"))
+        ok("my password is cleared from the form after use", await ad.input_value("#u-pass") == "" and await ad.input_value("#u-name") == "")
+        await shot(ad, "admin-users.png", full=True)
+
+        # change my own password
+        PASS2 = "e2e-new-password-" + str(int(time.time()))
+        await ad.fill("#pw-current", PASS); await ad.fill("#pw-new", "short"); await ad.fill("#pw-again", "short"); await ad.click("#pw-btn")
+        ok("a short new password is refused", "קצרה" in await ad.inner_text("#err-pw"))
+        await ad.fill("#pw-new", PASS2); await ad.fill("#pw-again", PASS2 + "x"); await ad.click("#pw-btn")
+        ok("two different entries of the new password are refused", "לא זהות" in await ad.inner_text("#err-pw"))
+        await ad.fill("#pw-current", "wrong-current-pw"); await ad.fill("#pw-again", PASS2); await ad.click("#pw-btn")
+        async def current_wrong(): return "הנוכחית שגויה" in await ad.inner_text("#err-pw")
+        ok("a wrong current password is refused and the session stays open", await until(current_wrong) and await ad.is_visible("#dash"))
+        await ad.fill("#pw-current", PASS); await ad.fill("#pw-new", "12345678901234"); await ad.fill("#pw-again", "12345678901234"); await ad.click("#pw-btn")
+        async def weak_shown(): return "חלשה" in await ad.inner_text("#err-pw")
+        ok("a digits-only password is refused by the server", await until(weak_shown))
+        await ad.fill("#pw-current", PASS); await ad.fill("#pw-new", PASS2); await ad.fill("#pw-again", PASS2); await ad.click("#pw-btn")
+        async def changed(): return "הוחלפה" in await ad.inner_text("#ok-pw")
+        ok("the password is changed and the fields are cleared", await until(changed) and await ad.input_value("#pw-new") == "" and not await ad.is_visible("#err-pw"))
+
+        # the viewer signs in on another device
+        vctx = await browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, locale="he-IL")
+        vw = await vctx.new_page(); watch(vw)
+        await vw.goto(BASE + "/admin"); await vw.wait_for_selector("#login:not([hidden])", timeout=8000)
+        await vw.fill("#username", "viewer.e2e"); await vw.fill("#password", temp); await vw.click("#login-btn")
+        await vw.wait_for_selector("#enroll:not([hidden])", timeout=8000)
+        vsecret = (await vw.inner_text("#enroll-secret")).replace(" ", "").strip()
+        for shift in (0, 1, -1):
+            await vw.fill("#otp", code_for(vsecret, shift)); await vw.click("#login-btn")
+            try: await vw.wait_for_selector("#dash:not([hidden])", timeout=6000); break
+            except Exception: pass
+        ok("a new user signs in with the one-time password and connects their own app", await vw.is_visible("#dash") and "(צופה)" in await vw.inner_text("#who"))
+        ok("a viewer does not get the users card", not await vw.is_visible("#users-card") and await vw.locator("#u-rows > tr").count() == 0)
+        await vw.locator("#a-rows > tr:not(.detail)").first.locator("button").click()
+        ok("a viewer can open details but has no delete button", await vw.get_by_text('הצגת ת"ז מלאה וחתימה').is_visible() and await vw.get_by_text("מחיקת התשובה").count() == 0)
+        ok("a viewer has no sideways scrolling on a phone", await vw.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"))
+        await shot(vw, "viewer-phone.png", full=True)
+
+        # the admin resets the viewer's app, then removes the viewer
+        vrow = ad.locator("#u-rows > tr", has_text="viewer.e2e")
+        await vrow.get_by_text("איפוס אימות").click()
+        ok("resetting an app asks for confirmation first", await vrow.get_by_text("לאפס את אפליקציית האימות").is_visible())
+        await ad.fill("#u-pass", PASS2); await vrow.get_by_role("button", name="כן").click()
+        async def reset_noted(): return "אופסה" in await ad.inner_text("#u-note")
+        ok("the app reset is confirmed", await until(reset_noted))
+        await vw.click("#refresh-btn"); await vw.wait_for_selector("#login:not([hidden])", timeout=8000)
+        ok("the viewer is signed out at once and no data stays on their screen", await vw.locator("#a-rows tr").count() == 0)
+        vrow = ad.locator("#u-rows > tr", has_text="viewer.e2e")
+        await vrow.get_by_text("הסרה").click(); await vrow.get_by_text("ביטול").click()
+        ok("cancelling a removal changes nothing", await ad.locator("#u-rows > tr").count() == 2)
+        vrow = ad.locator("#u-rows > tr", has_text="viewer.e2e")
+        await vrow.get_by_text("הסרה").click(); await ad.fill("#u-pass", PASS2); await vrow.get_by_role("button", name="כן").click()
+        ok("the removed user disappears from the list", await until(one_user_row) and "הוסר" in await ad.inner_text("#u-note"))
+        await vw.fill("#username", "viewer.e2e"); await vw.fill("#password", temp); await vw.fill("#otp", ""); await vw.click("#login-btn")
+        await vw.wait_for_selector("#err-login:not([hidden])", timeout=8000)
+        ok("a removed user cannot sign in", not await vw.is_visible("#dash") and not await vw.is_visible("#enroll"))
+        await vctx.close()
+
         await ad.click("#logout-btn"); await ad.wait_for_selector("#login:not([hidden])", timeout=8000)
+        ok("after sign-out the account forms are empty too", await ad.input_value("#pw-user") == "" and await ad.locator("#u-rows > tr").count() == 0 and not await ad.is_visible("#u-result") and await ad.inner_text("#u-temp") == "")
         ok("after sign-out no resident data is left in the page", await ad.locator("#a-rows tr").count() == 0 and "מזרחי" not in await ad.content())
         await ad.reload(); await ad.wait_for_selector("#login:not([hidden])", timeout=8000)
         ok("after sign-out the admin page asks for sign-in again", not await ad.is_visible("#dash"))
         problems[:] = [x for x in problems if "401" not in x]
 
         # the browser itself logs the 409 (duplicate apartment) and 401 (wrong password) replies this test provokes on purpose
-        problems[:] = [x for x in problems if "status of 409" not in x and "status of 401" not in x]
+        # ... and the 403 (wrong confirmation password) and 400 (weak password) replies of the accounts part
+        problems[:] = [x for x in problems if not any(("status of " + c) in x for c in ("409", "401", "403", "400"))]
         ok("no script errors, blocked resources, dialogs or third-party requests", not problems, "\n" + "\n".join(problems))
         await browser.close()
     print(f"\n{passed} checks passed.")

@@ -128,3 +128,18 @@ export async function verifyPassword(password, stored) {
     return false;
   }
 }
+
+// A random password from 55 characters that are hard to mix up (no 0/O, 1/l/I).
+// 16 characters are about 92 bits, 24 about 139.
+const PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+
+export function randomPassword(length = 24) {
+  const limit = 256 - (256 % PASSWORD_ALPHABET.length); // reject the tail, so every character is equally likely
+  let out = '';
+  while (out.length < length) {
+    for (const b of randomBytes(length * 2)) {
+      if (b < limit && out.length < length) out += PASSWORD_ALPHABET[b % PASSWORD_ALPHABET.length];
+    }
+  }
+  return out;
+}

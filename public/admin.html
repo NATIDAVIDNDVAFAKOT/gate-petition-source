@@ -124,6 +124,69 @@
         </table>
       </div>
     </section>
+
+    <section class="card" id="account-card" aria-labelledby="acc-h">
+      <h3 id="acc-h">החלפת הסיסמה שלי</h3>
+      <form id="pw-form" class="stack" novalidate>
+        <div class="field">
+          <label for="pw-user">שם משתמש</label>
+          <input type="text" id="pw-user" name="username" autocomplete="username" class="ltr" readonly>
+        </div>
+        <div class="field">
+          <label for="pw-current">הסיסמה הנוכחית</label>
+          <input type="password" id="pw-current" name="current-password" autocomplete="current-password" maxlength="200" class="ltr">
+        </div>
+        <div class="field">
+          <label for="pw-new">סיסמה חדשה</label>
+          <input type="password" id="pw-new" name="new-password" autocomplete="new-password" maxlength="200" class="ltr">
+          <p class="hint">לפחות 10 תווים, ולא רק ספרות. הכי בטוח: לתת לטלפון להציע סיסמה ולשמור אותה.</p>
+        </div>
+        <div class="field">
+          <label for="pw-again">הסיסמה החדשה שוב</label>
+          <input type="password" id="pw-again" name="new-password-again" autocomplete="new-password" maxlength="200" class="ltr">
+        </div>
+        <p class="err" id="err-pw" role="alert" hidden></p>
+        <p class="toast" id="ok-pw" role="status"></p>
+        <button type="submit" class="btn primary" id="pw-btn">החלפת סיסמה</button>
+      </form>
+    </section>
+
+    <section class="card stack" id="users-card" aria-labelledby="users-h" hidden>
+      <h3 id="users-h">משתמשי הניהול</h3>
+      <p class="hint">"מנהל" רואה את התשובות, מוחק תשובות ומנהל משתמשים. "צופה" רואה את התשובות בלבד.</p>
+      <div class="field">
+        <label for="u-pass">הסיסמה שלך</label>
+        <input type="password" id="u-pass" name="confirm-password" autocomplete="current-password" maxlength="200" class="ltr">
+        <p class="hint">נדרשת לאישור כל שינוי כאן: הוספה, הסרה ואיפוס.</p>
+      </div>
+      <p class="err" id="err-users" role="alert" hidden></p>
+      <div class="enroll stack" id="u-result" hidden>
+        <p id="u-result-text"></p>
+        <span class="enroll-key ltr" id="u-temp"></span>
+        <button type="button" class="btn ghost small" id="u-copy">העתקת הסיסמה</button>
+        <p class="hint">הסיסמה מוצגת רק עכשיו. העבירו אותה למשתמש בצורה פרטית. בכניסה הראשונה הוא יחבר אפליקציית אימות משלו, ואחר כך יוכל להחליף סיסמה.</p>
+      </div>
+      <p class="toast" id="u-note" role="status"></p>
+      <div class="table-wrap">
+        <table id="u-table">
+          <thead><tr><th scope="col">משתמש</th><th scope="col">הרשאה</th><th scope="col" class="hide-sm">אפליקציית אימות</th><th scope="col"><span class="sr-only">פעולות</span></th></tr></thead>
+          <tbody id="u-rows"></tbody>
+        </table>
+      </div>
+      <form id="user-form" class="stack" novalidate>
+        <h3>הוספת משתמש</h3>
+        <div class="field">
+          <label for="u-name">שם משתמש</label>
+          <input type="text" id="u-name" name="new-username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" class="ltr">
+          <p class="hint">3 עד 40 תווים: אותיות באנגלית, ספרות, נקודה ומקף.</p>
+        </div>
+        <div class="field">
+          <label for="u-role">הרשאה</label>
+          <select id="u-role"><option value="viewer">צופה</option><option value="admin">מנהל</option></select>
+        </div>
+        <button type="submit" class="btn primary" id="u-add">הוספת משתמש</button>
+      </form>
+    </section>
   </div>
 
   <div id="sheet-view" class="stack" hidden>

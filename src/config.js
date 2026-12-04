@@ -15,6 +15,8 @@ export const SITE = {
     loginFailsPerUser: 60,       // per hour, across all addresses
     detailsPerRequest: 12,       // records per admin details request (keeps each request light)
     listPage: 60,                // records per page of the admin list (same reason)
+    adminAccounts: 20,           // most accounts the management page can have
+    passwordMin: 10,             // shortest password a user may choose
   },
 
   session: {

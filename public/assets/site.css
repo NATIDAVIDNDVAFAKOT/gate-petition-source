@@ -189,6 +189,8 @@ dl.det dt{color:var(--muted);font-weight:700}
 dl.det dd{margin:0;overflow-wrap:anywhere}
 canvas.sig-view{max-width:240px;width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:#fff;display:block}
 .det-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.u-actions{display:flex;gap:6px;flex-wrap:wrap}
+#user-form{margin-top:8px;padding-top:16px;border-top:2px solid var(--line)}
 .toast{font-size:var(--t-sm);font-weight:700;color:var(--ok)}
 .toast.bad{color:var(--no)}
 td .pill{white-space:normal;text-align:center}

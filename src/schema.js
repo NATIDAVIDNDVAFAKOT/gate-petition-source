@@ -44,6 +44,19 @@ export const SCHEMA = [
     created_at   INTEGER NOT NULL,
     confirmed_at INTEGER
   )`,
+  // Accounts for the management page that were added or changed on the site itself. A row here
+  // replaces a built-in account of the same name (src/admins.js). The password hash is stored
+  // encrypted, so a copy of this database alone gives nothing to guess passwords against.
+  // A removed account stays as a row with active = 0, so that a built-in one does not come back.
+  `CREATE TABLE IF NOT EXISTS admins (
+    username      TEXT PRIMARY KEY,
+    pw            TEXT NOT NULL,
+    role          TEXT NOT NULL CHECK (role IN ('admin', 'viewer')),
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_at    INTEGER NOT NULL,
+    created_by    TEXT,
+    pw_changed_at INTEGER
+  )`,
   // What admins did and when: logins, failed logins, viewing full details, exports, deletions.
   // No personal details of residents are written here.
   `CREATE TABLE IF NOT EXISTS audit (
@@ -57,7 +70,7 @@ export const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS audit_at ON audit (at)',
 ];
 
-const TABLES = ['responses', 'sessions', 'rate', 'totp_used', 'admin_totp', 'audit'];
+const TABLES = ['responses', 'sessions', 'rate', 'totp_used', 'admin_totp', 'admins', 'audit'];
 
 /** Creates whatever is missing. Safe to run any number of times, and from several places at once. */
 export async function ensureSchema(db) {

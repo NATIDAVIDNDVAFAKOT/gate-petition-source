@@ -5,7 +5,7 @@
 import { SITE, publicConfig, totalApartments } from './config.js';
 import {
   deriveKeys, encryptJson, decryptJson, pseudonym, sha256Hex, randomBytes, bytesToB64, bytesToB64Url,
-  verifyPassword, timingSafeEqualStr,
+  verifyPassword, hashPassword, randomPassword, timingSafeEqualStr,
 } from './crypto.js';
 import { verifyTotp, base32Encode, STEP_SECONDS } from './totp.js';
 import { validateSubmission } from './validate.js';
@@ -127,6 +127,11 @@ async function api(request, env, url) {
   if (p === '/api/admin/me') { need(request, 'GET'); return me(request, env, url); }
   if (p === '/api/admin/responses') { need(request, 'GET'); return listResponses(request, env, url); }
   if (p === '/api/admin/details') { need(request, 'POST'); return details(request, env, url); }
+  if (p === '/api/admin/password') { need(request, 'POST'); return changePassword(request, env, url); }
+  if (p === '/api/admin/users') {
+    if (request.method === 'GET') return listUsers(request, env, url);
+    need(request, 'POST'); return manageUsers(request, env, url);
+  }
   const del = /^\/api\/admin\/responses\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(p);
   if (del) { need(request, 'DELETE'); return remove(request, env, url, del[1]); }
   throw new HttpError(404, 'not_found');
@@ -214,7 +219,7 @@ async function masterKey(env) {
 // For the health check: a version number of this code, and the moment the encryption key was
 // created. That moment must stay the same for the life of the site. If it ever changes, the site
 // has been pointed at a different (empty) key database.
-const BUILD = 3;
+const BUILD = 4;
 const vaultSince = new WeakMap();
 
 async function installedAt(env) {
@@ -321,6 +326,26 @@ function adminUsers(env) {
   return list;
 }
 
+const USERNAME = /^[a-z0-9._-]{3,40}$/;
+const ROLES = ['admin', 'viewer']; // admin: everything. viewer: sees the responses, changes nothing.
+
+/**
+ * The account behind a username, or null. Accounts added or changed on the site live in the
+ * database and win over a built-in account of the same name; a removed account is a row with
+ * active = 0, which also keeps a built-in one from coming back.
+ */
+async function findAccount(env, keys, username) {
+  const builtin = adminUsers(env).find((u) => u.u === username) || null;
+  if (!USERNAME.test(username)) return null;
+  const row = await env.DB.prepare('SELECT pw, role, active FROM admins WHERE username = ?1').bind(username).first();
+  if (!row) return builtin ? { u: builtin.u, pw: builtin.pw, role: 'admin', totp: builtin.totp, builtin: true } : null;
+  if (!row.active) return null;
+  let pw = null;
+  try { pw = await decryptJson(keys.aes, row.pw, 'pw|' + username); } catch { pw = null; }
+  if (typeof pw !== 'string') return null;
+  return { u: username, pw, role: row.role === 'viewer' ? 'viewer' : 'admin', totp: builtin ? builtin.totp : null, builtin: false };
+}
+
 const TOTP_ISSUER = 'שער החניון - ניהול';
 
 function totpUri(username, secret) {
@@ -387,9 +412,8 @@ async function login(request, env, url) {
   if (fUserIp.n >= L.loginFailsPerUserIp) throw tooMany(fUserIp.resetAt - now);
   if (fUser.n >= L.loginFailsPerUser) throw tooMany(fUser.resetAt - now);
 
-  const users = adminUsers(env);
-  if (!users.length) throw new HttpError(503, 'not_configured');
-  const known = users.find((u) => u.u === username) || null;
+  if (!adminUsers(env).length) throw new HttpError(503, 'not_configured');
+  const known = await findAccount(env, keys, username);
   let user = known;
 
   // Both factors are always checked, whatever the outcome of the first.
@@ -446,7 +470,7 @@ async function login(request, env, url) {
       .bind(idHash, user.u, now, now + SITE.session.absoluteSeconds),
     auditStmt(env, now, user.u, 'login', null, src),
   ]);
-  return json({ ok: true, user: user.u }, 200, { 'Set-Cookie': sessionCookie(url, token, SITE.session.absoluteSeconds) });
+  return json({ ok: true, user: user.u, role: user.role }, 200, { 'Set-Cookie': sessionCookie(url, token, SITE.session.absoluteSeconds) });
 }
 
 async function requireSession(request, env, url) {
@@ -455,9 +479,15 @@ async function requireSession(request, env, url) {
   if (!env.DB) throw new HttpError(503, 'not_configured');
   const now = nowSec();
   const idHash = await sha256Hex(token);
-  const s = await env.DB.prepare('SELECT username, last_seen, expires_at FROM sessions WHERE id_hash = ?1').bind(idHash).first();
-  const alive = s && s.expires_at > now && s.last_seen + SITE.session.idleSeconds > now
-    && adminUsers(env).some((u) => u.u === s.username); // removing an admin ends their sessions
+  const s = await env.DB.prepare(
+    `SELECT s.username, s.last_seen, s.expires_at, a.role AS role, a.active AS active
+     FROM sessions s LEFT JOIN admins a ON a.username = s.username WHERE s.id_hash = ?1`).bind(idHash).first();
+  // The account is looked up on every request, so removing an account or changing its role
+  // takes effect at once.
+  let role = null;
+  if (s && s.active != null) role = s.active ? (s.role === 'viewer' ? 'viewer' : 'admin') : null;
+  else if (s) role = adminUsers(env).some((u) => u.u === s.username) ? 'admin' : null;
+  const alive = s && role && s.expires_at > now && s.last_seen + SITE.session.idleSeconds > now;
   if (!alive) {
     if (s) await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?1').bind(idHash).run();
     throw new HttpError(401, 'auth');
@@ -465,7 +495,11 @@ async function requireSession(request, env, url) {
   if (now - s.last_seen >= 60) {
     await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id_hash = ?2').bind(now, idHash).run();
   }
-  return { username: s.username, idHash };
+  return { username: s.username, idHash, role };
+}
+
+function requireAdmin(sess) {
+  if (sess.role !== 'admin') throw new HttpError(403, 'forbidden');
 }
 
 async function logout(request, env, url) {
@@ -487,7 +521,177 @@ async function logout(request, env, url) {
 async function me(request, env, url) {
   assertSameOrigin(request, url, false);
   const sess = await requireSession(request, env, url);
-  return json({ ok: true, user: sess.username });
+  return json({ ok: true, user: sess.username, role: sess.role });
+}
+
+// ---- admin: passwords and accounts -----------------------------------------------------------
+
+/**
+ * Asks for the signed-in user's own password again before a sensitive change, so that a session
+ * left open on a phone is not enough to change a password or the list of accounts. Wrong
+ * passwords are counted together with failed sign-ins.
+ */
+async function confirmPassword(request, env, keys, sess, password, now) {
+  const L = SITE.limits;
+  const src = await sourceId(request, keys);
+  const userKey = await pseudonym(keys.mac, 'user:' + sess.username);
+  const kIp = `lf:ip:${src}`, kUserIp = `lf:ui:${userKey}:${src}`, kUser = `lf:u:${userKey}`;
+  const [fIp, fUserIp, fUser] = await Promise.all([peek(env.DB, kIp, now), peek(env.DB, kUserIp, now), peek(env.DB, kUser, now)]);
+  if (fIp.n >= L.loginFailsPerIp) throw tooMany(fIp.resetAt - now);
+  if (fUserIp.n >= L.loginFailsPerUserIp) throw tooMany(fUserIp.resetAt - now);
+  if (fUser.n >= L.loginFailsPerUser) throw tooMany(fUser.resetAt - now);
+
+  const account = await findAccount(env, keys, sess.username);
+  const given = typeof password === 'string' ? password.slice(0, 200) : '';
+  const ok = await verifyPassword(given, account ? account.pw : DUMMY_PW);
+  if (!account || !ok) {
+    await Promise.all([hit(env.DB, kIp, 900, now), hit(env.DB, kUserIp, 900, now), hit(env.DB, kUser, 3600, now)]);
+    await auditStmt(env, now, sess.username, 'password_check_failed', null, src).run();
+    throw new HttpError(403, 'password');
+  }
+  return { account, given, src };
+}
+
+// A password someone chose is never as strong as a random one. The floor here rules out the
+// worst; the second factor and the lockouts cover the rest.
+function passwordProblem(pw, username) {
+  if (typeof pw !== 'string' || pw.length < SITE.limits.passwordMin || pw.length > 200) return 'weak';
+  if (new Set(pw).size < 5) return 'weak';
+  if (/^\d+$/.test(pw)) return 'weak';
+  const low = pw.toLowerCase();
+  if (low.includes(username)) return 'weak';
+  if (/^(?:password|passw0rd|qwerty|qwertyuiop|abcdefghij|letmein|welcome|admin|shaar|sisma)[\d!.@#*]*$/.test(low)) return 'weak';
+  return null;
+}
+
+async function changePassword(request, env, url) {
+  assertSameOrigin(request, url, true);
+  const sess = await requireSession(request, env, url);
+  const keys = await getKeys(env);
+  const now = nowSec();
+  const body = await readJson(request, 2048);
+  const next = typeof body.next === 'string' ? body.next : '';
+  const { account, given, src } = await confirmPassword(request, env, keys, sess, body.current, now);
+  const problem = passwordProblem(next, sess.username);
+  if (problem) return json({ ok: false, error: problem }, 400);
+  if (next === given) return json({ ok: false, error: 'same' }, 400);
+
+  const enc = await encryptJson(keys.aes, await hashPassword(next), 'pw|' + sess.username);
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO admins (username, pw, role, active, created_at, created_by, pw_changed_at) VALUES (?1, ?2, ?3, 1, ?4, ?1, ?4)
+       ON CONFLICT (username) DO UPDATE SET pw = excluded.pw, pw_changed_at = excluded.pw_changed_at`)
+      .bind(sess.username, enc, account.role, now),
+    // Any other device that was signed in with the old password is signed out.
+    env.DB.prepare('DELETE FROM sessions WHERE username = ?1 AND id_hash != ?2').bind(sess.username, sess.idHash),
+    auditStmt(env, now, sess.username, 'password_changed', null, src),
+  ]);
+  return json({ ok: true });
+}
+
+/** Every account that can sign in: built-in ones that were not replaced, and active rows. */
+async function allAccounts(env) {
+  const { results } = await env.DB.prepare('SELECT username, role, active FROM admins').all();
+  const rows = new Map(results.map((r) => [r.username, r]));
+  const fixed = new Map(adminUsers(env).map((u) => [u.u, Boolean(u.totp)]));
+  const list = [];
+  for (const [u] of fixed) if (!rows.has(u)) list.push({ u, role: 'admin', builtin: true });
+  for (const r of results) if (r.active) list.push({ u: r.username, role: r.role === 'viewer' ? 'viewer' : 'admin', builtin: false });
+  for (const a of list) a.fixedTotp = fixed.get(a.u) === true;
+  return list.sort((a, b) => (a.u < b.u ? -1 : a.u > b.u ? 1 : 0));
+}
+
+async function listUsers(request, env, url) {
+  assertSameOrigin(request, url, false);
+  const sess = await requireSession(request, env, url);
+  requireAdmin(sess);
+  const list = await allAccounts(env);
+  const { results } = await env.DB.prepare('SELECT username, confirmed_at FROM admin_totp').all();
+  const totp = new Map(results.map((r) => [r.username, r.confirmed_at != null]));
+  return json({
+    ok: true,
+    users: list.map((a) => ({
+      u: a.u, role: a.role, you: a.u === sess.username,
+      // on: an authenticator app is connected. off: it will be connected at the next sign-in.
+      totp: a.fixedTotp || totp.get(a.u) === true ? 'on' : 'off',
+    })),
+  });
+}
+
+async function manageUsers(request, env, url) {
+  assertSameOrigin(request, url, true);
+  const sess = await requireSession(request, env, url);
+  requireAdmin(sess);
+  const keys = await getKeys(env);
+  const now = nowSec();
+  const body = await readJson(request, 2048);
+  const action = body.action;
+  if (!['add', 'remove', 'reset-password', 'reset-totp'].includes(action)) throw new HttpError(400, 'bad_request');
+  const target = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+  if (!USERNAME.test(target)) return json({ ok: false, error: 'username' }, 400);
+  if (action === 'add' && !ROLES.includes(body.role)) throw new HttpError(400, 'bad_request');
+
+  const { src } = await confirmPassword(request, env, keys, sess, body.password, now);
+  const existing = await findAccount(env, keys, target);
+  const aad = 'pw|' + target;
+  // Whatever happens to an account, its open sessions end. Its authenticator goes too, except
+  // when only the password is replaced.
+  const endSessions = env.DB.prepare('DELETE FROM sessions WHERE username = ?1').bind(target);
+  const dropTotp = [
+    env.DB.prepare('DELETE FROM admin_totp WHERE username = ?1').bind(target),
+    env.DB.prepare('DELETE FROM totp_used WHERE username = ?1').bind(target),
+  ];
+
+  if (action === 'add') {
+    if (existing) return json({ ok: false, error: 'exists' }, 409);
+    if ((await allAccounts(env)).length >= SITE.limits.adminAccounts) return json({ ok: false, error: 'limit' }, 400);
+    // The new user gets a random password to start with, shown once to whoever added them.
+    const temp = randomPassword(16);
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO admins (username, pw, role, active, created_at, created_by, pw_changed_at) VALUES (?1, ?2, ?3, 1, ?4, ?5, NULL)
+         ON CONFLICT (username) DO UPDATE SET pw = excluded.pw, role = excluded.role, active = 1,
+           created_at = excluded.created_at, created_by = excluded.created_by, pw_changed_at = NULL`)
+        .bind(target, await encryptJson(keys.aes, await hashPassword(temp), aad), body.role, now, sess.username),
+      endSessions, ...dropTotp,
+      auditStmt(env, now, sess.username, 'user_added', `${target} (${body.role})`, src),
+    ]);
+    return json({ ok: true, username: target, role: body.role, password: temp });
+  }
+
+  if (!existing) throw new HttpError(404, 'not_found');
+  // For your own account there is "change password"; removing yourself could leave nobody in charge.
+  if (target === sess.username) return json({ ok: false, error: 'self' }, 400);
+
+  if (action === 'remove') {
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO admins (username, pw, role, active, created_at, created_by) VALUES (?1, ?2, ?3, 0, ?4, ?5)
+         ON CONFLICT (username) DO UPDATE SET active = 0`)
+        .bind(target, await encryptJson(keys.aes, DUMMY_PW, aad), existing.role, now, sess.username),
+      endSessions, ...dropTotp,
+      auditStmt(env, now, sess.username, 'user_removed', target, src),
+    ]);
+    return json({ ok: true, username: target });
+  }
+
+  if (action === 'reset-password') {
+    const temp = randomPassword(16);
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO admins (username, pw, role, active, created_at, created_by, pw_changed_at) VALUES (?1, ?2, ?3, 1, ?4, ?5, NULL)
+         ON CONFLICT (username) DO UPDATE SET pw = excluded.pw, pw_changed_at = NULL`)
+        .bind(target, await encryptJson(keys.aes, await hashPassword(temp), aad), existing.role, now, sess.username),
+      endSessions,
+      auditStmt(env, now, sess.username, 'password_reset', target, src),
+    ]);
+    return json({ ok: true, username: target, password: temp });
+  }
+
+  // reset-totp: the user connects an authenticator app again at the next sign-in.
+  if (existing.totp) return json({ ok: false, error: 'fixed' }, 400);
+  await env.DB.batch([endSessions, ...dropTotp, auditStmt(env, now, sess.username, 'totp_reset', target, src)]);
+  return json({ ok: true, username: target });
 }
 
 // ---- admin: the responses --------------------------------------------------------------------
@@ -519,7 +723,7 @@ async function listResponses(request, env, url) {
       ownerName: p ? p.ownerName : '', reason: p ? p.reason : '', damaged: !p,
     });
   }
-  return json({ ok: true, user: sess.username, buildings: SITE.buildings, total: totalApartments(), items, next });
+  return json({ ok: true, user: sess.username, role: sess.role, buildings: SITE.buildings, total: totalApartments(), items, next });
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -552,6 +756,7 @@ async function details(request, env, url) {
 async function remove(request, env, url, id) {
   assertSameOrigin(request, url, true);
   const sess = await requireSession(request, env, url);
+  requireAdmin(sess);
   const keys = await getKeys(env);
   const row = await env.DB.prepare('SELECT building, apt, role FROM responses WHERE id = ?1').bind(id).first();
   if (!row) throw new HttpError(404, 'not_found');
