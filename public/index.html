@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<meta name="format-detection" content="telephone=no">
+<title>החתמת דיירים לשער החניון</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/sign.js" defer></script>
+</head>
+<body>
+
+<header class="band">
+  <div class="band-in">
+    <p class="eyebrow">ועד הבית · בניינים 1, 3 ו-5</p>
+    <h1>שער מתרומם לחניון</h1>
+  </div>
+  <div class="barrier-rule" aria-hidden="true"></div>
+</header>
+
+<nav class="nav" aria-label="עמודי האתר">
+  <a href="/" aria-current="page">חתימת דיירים</a>
+  <a href="/admin">ניהול</a>
+</nav>
+
+<main>
+<div class="view">
+
+  <div class="intro">
+    <p>ועד הבית מבקש להקים שער מתרומם בכניסה לחניון המשותף של בניינים 1, 3 ו-5 (108 דירות). כדי להתקדם צריך הסכמה של רוב הדירות. המילוי לוקח כדקה.</p>
+    <dl class="offer card">
+      <dt>השער</dt><dd>שער מתרומם בכניסה לחניון</dd>
+      <dt>המחיר</dt><dd><b>150 עד 200 ₪</b> לכל דירה, תשלום חד-פעמי</dd>
+      <dt>חשמל ותחזוקה</dt><dd>מתחלקים בין כל הדירות. עלות התחזוקה השנתית: עד 10 ₪ לדירה</dd>
+    </dl>
+  </div>
+
+  <noscript><p class="notice">כדי לחתום צריך להפעיל JavaScript בדפדפן.</p></noscript>
+
+  <form class="card form" id="sign-form" novalidate>
+    <h2>טופס חתימה</h2>
+    <div class="form-alert" id="form-alert" role="alert" hidden></div>
+
+    <div class="hp" aria-hidden="true">
+      <label for="website">אתר אינטרנט (להשאיר ריק)</label>
+      <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
+    </div>
+
+    <div class="field" id="q-code" hidden>
+      <label for="code">קוד דיירים</label>
+      <input type="text" id="code" name="code" inputmode="numeric" autocomplete="off" maxlength="64" class="ltr">
+      <p class="hint">הקוד נמסר לדיירים על ידי ועד הבית.</p>
+      <p class="err" id="err-code" hidden></p>
+    </div>
+
+    <fieldset>
+      <legend><span class="n">1</span>הדירה</legend>
+      <div class="stack">
+        <div class="field">
+          <span class="q" id="lbl-building">באיזה בניין?</span>
+          <div class="choices c3" id="grp-building" role="radiogroup" aria-labelledby="lbl-building">
+            <label class="choice plate"><input type="radio" name="building" id="building-1" value="1"><span><small>בניין</small>1</span></label>
+            <label class="choice plate"><input type="radio" name="building" id="building-3" value="3"><span><small>בניין</small>3</span></label>
+            <label class="choice plate"><input type="radio" name="building" id="building-5" value="5"><span><small>בניין</small>5</span></label>
+          </div>
+          <p class="err" id="err-building" hidden></p>
+        </div>
+        <div class="field">
+          <label for="apt">מספר דירה</label>
+          <input type="text" id="apt" name="apt" inputmode="numeric" autocomplete="off" maxlength="3" placeholder="למשל 12">
+          <p class="err" id="err-apt" hidden></p>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend><span class="n">2</span>פרטים אישיים</legend>
+      <div class="stack">
+        <div class="two">
+          <div class="field">
+            <label for="first">שם פרטי</label>
+            <input type="text" id="first" name="first" autocomplete="given-name" maxlength="40">
+            <p class="err" id="err-first" hidden></p>
+          </div>
+          <div class="field">
+            <label for="last">שם משפחה</label>
+            <input type="text" id="last" name="last" autocomplete="family-name" maxlength="40">
+            <p class="err" id="err-last" hidden></p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="phone">טלפון</label>
+          <input type="tel" id="phone" name="phone" inputmode="tel" autocomplete="tel" maxlength="15" class="ltr" placeholder="050-1234567">
+          <p class="err" id="err-phone" hidden></p>
+        </div>
+        <div class="field">
+          <label for="tz">מספר תעודת זהות</label>
+          <input type="text" id="tz" name="tz" inputmode="numeric" autocomplete="off" maxlength="9" class="ltr" placeholder="9 ספרות">
+          <p class="err" id="err-tz" hidden></p>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend><span class="n">3</span>ההחלטה שלך</legend>
+      <div class="stack">
+        <div class="field">
+          <span class="q" id="lbl-role">מה הקשר שלך לדירה?</span>
+          <div class="choices c2" id="grp-role" role="radiogroup" aria-labelledby="lbl-role">
+            <label class="choice"><input type="radio" name="role" id="role-owner" value="owner"><span>בעל/ת הדירה</span></label>
+            <label class="choice"><input type="radio" name="role" id="role-tenant" value="tenant"><span>שוכר/ת</span></label>
+          </div>
+          <p class="err" id="err-role" hidden></p>
+        </div>
+
+        <div class="field" id="q-owner" hidden>
+          <span class="q" id="lbl-ownerAns">האם את/ה מאשר/ת את הקמת השער?</span>
+          <div class="choices c2" id="grp-ownerAns" role="radiogroup" aria-labelledby="lbl-ownerAns">
+            <label class="choice ok"><input type="radio" name="ownerAns" id="ownerAns-yes" value="yes"><span>מאשר/ת</span></label>
+            <label class="choice no"><input type="radio" name="ownerAns" id="ownerAns-no" value="no"><span>לא מאשר/ת</span></label>
+          </div>
+          <p class="err" id="err-ownerAns" hidden></p>
+        </div>
+
+        <div class="field" id="q-tenant" hidden>
+          <span class="q" id="lbl-tenantAns">האם את/ה מוכן/ה להשתתף בתשלום על השער?</span>
+          <p class="hint">המחיר: 150 עד 200 ₪ לדירה, תשלום חד-פעמי, ובנוסף חלק בחשמל ובתחזוקה (תחזוקה: עד 10 ₪ לדירה בשנה).</p>
+          <div class="choices c2" id="grp-tenantAns" role="radiogroup" aria-labelledby="lbl-tenantAns">
+            <label class="choice ok"><input type="radio" name="tenantAns" id="tenantAns-yes" value="yes"><span>כן, מוכן/ה</span></label>
+            <label class="choice no"><input type="radio" name="tenantAns" id="tenantAns-no" value="no"><span>לא</span></label>
+          </div>
+          <p class="err" id="err-tenantAns" hidden></p>
+        </div>
+
+        <div class="field" id="q-ownername" hidden>
+          <label for="ownerName">שם מלא של בעל/ת הדירה <span class="opt" id="ownername-opt" hidden>(לא חובה)</span></label>
+          <input type="text" id="ownerName" name="ownerName" autocomplete="off" maxlength="80">
+          <p class="err" id="err-ownerName" hidden></p>
+        </div>
+
+        <div class="field" id="q-reason" hidden>
+          <label for="reason" id="reason-label">מה הסיבה?</label>
+          <textarea id="reason" name="reason" rows="3" maxlength="500"></textarea>
+          <p class="err" id="err-reason" hidden></p>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend><span class="n">4</span>חתימה</legend>
+      <div class="stack">
+        <div class="field">
+          <div class="sig-box" id="sig-box">
+            <canvas id="sig" aria-label="אזור חתימה. חתמו באצבע או בעכבר."></canvas>
+            <div class="sig-line" aria-hidden="true"></div>
+            <div class="sig-hint" id="sig-hint">חתמו כאן באצבע</div>
+          </div>
+          <div class="sig-actions">
+            <p class="err" id="err-sig" hidden></p>
+            <span></span>
+            <button type="button" class="btn ghost small" id="sig-clear">ניקוי החתימה</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="check" for="consent">
+            <input type="checkbox" id="consent" name="consent">
+            <span>אני מאשר/ת שהפרטים נכונים, ומסכים/ה שישמשו את ועד הבית לקידום הקמת השער בלבד.</span>
+          </label>
+          <p class="err" id="err-consent" hidden></p>
+        </div>
+      </div>
+    </fieldset>
+
+    <button type="submit" class="btn primary" id="submit-btn">שליחת החתימה</button>
+
+    <details class="more">
+      <summary>מה קורה עם הפרטים שלי?</summary>
+      <ul>
+        <li>הפרטים נאספים על ידי ועד הבית של בניינים 1, 3 ו-5, כדי להציג את הסכמת הדיירים להקמת השער. המילוי רצוני.</li>
+        <li>הפרטים נשמרים מוצפנים, ורק מנהלי האתר מטעם הוועד רואים אותם. שאר הדיירים אינם רואים פרטים או תוצאות.</li>
+        <li>הוועד ישתמש בפרטים רק לקידום הקמת השער, כולל הצגת החתימות למי שנדרש לאשר אותה.</li>
+        <li>כדי לעיין בפרטים שלכם, לתקן אותם או למחוק אותם, פנו לוועד הבית.</li>
+      </ul>
+    </details>
+  </form>
+
+  <section class="card done" id="done" tabindex="-1" hidden aria-labelledby="done-h">
+    <h2 id="done-h">החתימה התקבלה, תודה</h2>
+    <p><b id="done-who"></b></p>
+    <p><span class="pill" id="done-pill"></span></p>
+    <p class="muted">טעיתם באחד הפרטים? פנו לוועד הבית והתשובה תתוקן.</p>
+    <div class="done-actions">
+      <button type="button" class="btn ghost" id="again-btn">חתימה של דייר נוסף</button>
+    </div>
+  </section>
+
+</div>
+</main>
+
+<footer>
+  <p>הפרטים נאספים עבור ועד הבית של בניינים 1, 3 ו-5 ומשמשים רק לקידום הקמת השער לחניון.</p>
+</footer>
+
+</body>
+</html>

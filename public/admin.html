@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<meta name="format-detection" content="telephone=no">
+<title>ניהול החתמת הדיירים</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/admin.js" defer></script>
+</head>
+<body>
+
+<header class="band">
+  <div class="band-in">
+    <p class="eyebrow">ועד הבית · בניינים 1, 3 ו-5</p>
+    <h1>שער מתרומם לחניון</h1>
+  </div>
+  <div class="barrier-rule" aria-hidden="true"></div>
+</header>
+
+<nav class="nav" aria-label="עמודי האתר">
+  <a href="/">חתימת דיירים</a>
+  <a href="/admin" aria-current="page">ניהול</a>
+</nav>
+
+<main>
+<div class="view wide">
+
+  <noscript><p class="notice">דף הניהול דורש JavaScript.</p></noscript>
+  <p class="muted" id="boot">טוען…</p>
+
+  <section class="card gate" id="login" aria-labelledby="login-h" hidden>
+    <h2 id="login-h">כניסה לניהול</h2>
+    <p>הדף מציג פרטים אישיים של דיירים ומיועד למנהלי האתר בלבד.</p>
+    <p class="notice" id="login-note" hidden></p>
+    <form id="login-form" class="stack" novalidate>
+      <div class="field">
+        <label for="username">שם משתמש</label>
+        <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" class="ltr">
+      </div>
+      <div class="field">
+        <label for="password">סיסמה</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" maxlength="200" class="ltr">
+      </div>
+      <div class="enroll stack" id="enroll" hidden>
+        <h3>חיבור אפליקציית האימות (פעם אחת)</h3>
+        <p>מעכשיו כל כניסה לניהול דורשת גם קוד מאפליקציית אימות בטלפון, למשל Google Authenticator או Microsoft Authenticator.</p>
+        <ol class="stack">
+          <li>לחצו כאן כדי להוסיף את האתר לאפליקציה:
+            <a class="btn ghost small" id="enroll-link" rel="noreferrer">פתיחה באפליקציית האימות</a></li>
+          <li>אם האפליקציה לא נפתחה, הוסיפו בה חשבון ידנית (סוג: מבוסס זמן) עם המפתח הזה:
+            <span class="enroll-key ltr" id="enroll-secret"></span>
+            <button type="button" class="btn ghost small" id="enroll-copy">העתקת המפתח</button></li>
+          <li>הקלידו למטה את 6 הספרות שהאפליקציה מציגה, ולחצו "כניסה".</li>
+        </ol>
+      </div>
+      <div class="field">
+        <label for="otp">קוד מאפליקציית האימות</label>
+        <input type="text" id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="ltr" placeholder="6 ספרות">
+        <p class="hint" id="otp-hint">כניסה ראשונה? השאירו את הקוד ריק ולחצו "כניסה".</p>
+      </div>
+      <p class="err" id="err-login" role="alert" hidden></p>
+      <button type="submit" class="btn primary" id="login-btn">כניסה</button>
+    </form>
+  </section>
+
+  <div id="dash" class="stack" hidden>
+    <div class="dash-head">
+      <h2>תמונת מצב</h2>
+      <div class="who">
+        <span class="pill" id="a-status"></span>
+        <span id="who"></span>
+        <button type="button" class="btn ghost small" id="logout-btn">יציאה</button>
+      </div>
+    </div>
+    <p class="form-alert" id="dash-alert" role="alert" hidden></p>
+
+    <div class="tiles">
+      <div class="tile ok"><span class="k">דירות בעד</span><span class="v" id="a-yes">0</span><span class="s" id="a-yes-s"></span></div>
+      <div class="tile"><span class="k">מתוכן בחתימת בעלים</span><span class="v" id="a-owner">0</span><span class="s" id="a-owner-s"></span></div>
+      <div class="tile no"><span class="k">דירות מתנגדות</span><span class="v" id="a-no">0</span><span class="s">בעלים שלא אישרו, או שוכר שסירב</span></div>
+      <div class="tile"><span class="k">טרם ענו</span><span class="v" id="a-pending">0</span><span class="s">דירות בלי אף תשובה</span></div>
+    </div>
+
+    <section class="card" aria-labelledby="bld-h">
+      <h3 id="bld-h">לפי בניין</h3>
+      <div class="brows" id="a-bld"></div>
+      <div class="legend"><span><i class="y"></i>דירות בעד</span><span><i class="x"></i>דירות מתנגדות</span></div>
+    </section>
+
+    <section class="card" aria-labelledby="list-h">
+      <div class="list-head">
+        <h3 id="list-h">כל התשובות</h3>
+        <div class="toolbar">
+          <span class="toast" id="toast" role="status"></span>
+          <button type="button" class="btn ghost small" id="refresh-btn">רענון</button>
+          <button type="button" class="btn ghost small" id="csv-btn">הורדת הרשימה לגיליון</button>
+          <button type="button" class="btn ghost small" id="sheet-btn">דף חתימות להדפסה</button>
+        </div>
+      </div>
+      <div class="filters">
+        <label for="f-building">בניין
+          <select id="f-building"><option value="">הכול</option><option value="1">1</option><option value="3">3</option><option value="5">5</option></select>
+        </label>
+        <label for="f-role">מעמד
+          <select id="f-role"><option value="">הכול</option><option value="owner">בעלים</option><option value="tenant">שוכרים</option></select>
+        </label>
+        <label for="f-answer">תשובה
+          <select id="f-answer"><option value="">הכול</option><option value="yes">בעד</option><option value="no">נגד</option></select>
+        </label>
+        <label for="f-q" class="wide">חיפוש לפי שם או מספר דירה
+          <input type="search" id="f-q" autocomplete="off">
+        </label>
+      </div>
+      <p class="hint" id="a-count"></p>
+      <p class="hint">בעמודה הראשונה: הלוחית הכחולה היא מספר הבניין, ולצידה מספר הדירה.</p>
+      <div class="table-wrap">
+        <table id="a-table">
+          <thead><tr><th scope="col">דירה</th><th scope="col">שם</th><th scope="col" class="hide-sm">מעמד</th><th scope="col">תשובה</th><th scope="col"><span class="sr-only">פרטים</span></th></tr></thead>
+          <tbody id="a-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div id="sheet-view" class="stack" hidden>
+    <div class="sheet-actions no-print">
+      <button type="button" class="btn primary" id="sheet-print">הדפסה</button>
+      <button type="button" class="btn ghost" id="sheet-back">חזרה לניהול</button>
+    </div>
+    <section class="sheet" id="sheet" aria-label="דף חתימות"></section>
+  </div>
+
+</div>
+</main>
+
+</body>
+</html>

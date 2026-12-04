@@ -1,0 +1,19 @@
+{
+  "name": "shaar",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Residents' signature site for a parking-lot gate",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "test": "node --test \"test/unit/*.test.mjs\"",
+    "new-admin-password": "node scripts/new-admin-password.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.165.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
