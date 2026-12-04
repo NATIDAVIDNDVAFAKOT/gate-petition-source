@@ -56,7 +56,12 @@ test('the tables are created on the first request, and the public config needs n
   assert.equal((await call(env, 'GET', '/api/config')).status, 200);
   assert.deepEqual(tables(env.DB), [], 'reading the config does not touch the database');
   const h = await call(env, 'GET', '/api/health');
-  assert.equal(h.status, 200); assert.deepEqual(h.data, { ok: true });
+  assert.equal(h.status, 200); assert.equal(h.data.ok, true);
+  assert.deepEqual(Object.keys(h.data).sort(), ['ok', 'since', 'v']);
+  assert.equal(h.data.since, Math.floor(clock / 1000), 'the moment the key was created');
+  advance(500);
+  const later = await call({ ...env, DB: { ...env.DB }, VAULT: { ...env.VAULT } }, 'GET', '/api/health');
+  assert.equal(later.data.since, h.data.since, 'and it never moves, also for a fresh instance');
   for (const t of ['responses', 'sessions', 'rate', 'totp_used', 'admin_totp', 'audit']) assert.ok(tables(env.DB).includes(t), t);
   assert.deepEqual(tables(env.VAULT), ['vault']);
 });

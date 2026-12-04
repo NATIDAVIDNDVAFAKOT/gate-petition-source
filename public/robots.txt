@@ -1,2 +1,5 @@
+# Nothing here is meant for search engines. The one exception is the health check,
+# which shows no content and no personal details.
 User-agent: *
+Allow: /api/health
 Disallow: /

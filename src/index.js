@@ -120,7 +120,7 @@ async function api(request, env, url) {
   const p = url.pathname;
   if (p === '/api/config') { need(request, 'GET'); return json(publicConfig(env)); }
   await ready(env);
-  if (p === '/api/health') { need(request, 'GET'); await getKeys(env); return json({ ok: true }); }
+  if (p === '/api/health') { need(request, 'GET'); await getKeys(env); return json({ ok: true, v: BUILD, since: await installedAt(env) }); }
   if (p === '/api/sign') { need(request, 'POST'); return sign(request, env, url); }
   if (p === '/api/admin/login') { need(request, 'POST'); return login(request, env, url); }
   if (p === '/api/admin/logout') { need(request, 'POST'); return logout(request, env, url); }
@@ -209,6 +209,22 @@ async function masterKey(env) {
     p.catch(() => vaultKeys.delete(env.VAULT));
   }
   return p;
+}
+
+// For the health check: a version number of this code, and the moment the encryption key was
+// created. That moment must stay the same for the life of the site. If it ever changes, the site
+// has been pointed at a different (empty) key database.
+const BUILD = 3;
+const vaultSince = new WeakMap();
+
+async function installedAt(env) {
+  if (!env.VAULT) return null;
+  if (vaultSince.has(env.VAULT)) return vaultSince.get(env.VAULT);
+  let at = null;
+  try { const row = await env.VAULT.prepare('SELECT created_at FROM vault WHERE id = 1').first(); at = row ? row.created_at : null; }
+  catch { at = null; }
+  if (at !== null) vaultSince.set(env.VAULT, at);
+  return at;
 }
 
 async function getKeys(env) {
