@@ -18,20 +18,12 @@
   },
 
   // Two databases. DB holds the residents' responses; VAULT holds only the encryption key, so a
-  // copy of DB on its own cannot be read. Cloudflare creates both when the site is deployed with
-  // the "Deploy to Cloudflare" button and writes their real IDs here. The Worker creates the
-  // tables itself on first use.
+  // copy of DB on its own cannot be read. No database IDs are written here: Cloudflare creates
+  // both databases on the first deploy and keeps using the same ones on every later deploy.
+  // The Worker creates the tables itself on first use.
   "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "shaar-data",
-      "database_id": "00000000-0000-4000-8000-000000000001"
-    },
-    {
-      "binding": "VAULT",
-      "database_name": "shaar-vault",
-      "database_id": "00000000-0000-4000-8000-000000000002"
-    }
+    { "binding": "DB", "database_name": "shaar-data" },
+    { "binding": "VAULT", "database_name": "shaar-vault" }
   ],
 
   "observability": { "enabled": true }
