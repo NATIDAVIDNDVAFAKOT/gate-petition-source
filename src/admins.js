@@ -9,4 +9,7 @@
 
 export const ADMINS = [
   { u: 'admin', pw: 'pbkdf2-sha256:5000:RTWuu0CiCB1DmjC3F12cjQ==:DfKg0Llf8IW5R9goMl9Yw8t0zo9kZ2ylnEkLarIoQh0=' },
+  // mustChange: the password here is only a starting one. At the first sign-in the user has to
+  // choose their own, which is then kept (encrypted) in the database and replaces this entry.
+  { u: 'netanel.liroy', pw: 'pbkdf2-sha256:5000:4Eb/RuEtEl4ouAawfsD4Uw==:tEkfIBnhVWYUlBc2NQu5iWflxtYO4NVlhfX/+zsNkks=', mustChange: true },
 ];

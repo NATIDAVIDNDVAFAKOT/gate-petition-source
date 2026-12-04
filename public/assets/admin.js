@@ -60,6 +60,7 @@
   function show(name) {
     $('boot').hidden = true;
     $('login').hidden = name !== 'login';
+    $('must').hidden = name !== 'must';
     $('dash').hidden = name !== 'dash';
     $('sheet-view').hidden = name !== 'sheet';
   }
@@ -109,7 +110,10 @@
       btn.disabled = false;
       $('otp').value = '';
       if (res.status === 200 && res.body.ok) {
-        $('password').value = ''; showEnroll(null); $('login-note').hidden = true; load(); return;
+        $('password').value = ''; showEnroll(null); $('login-note').hidden = true;
+        // A starting password only opens the "choose your own password" step.
+        if (res.body.mustChange) showMust(res.body.user, body.password); else load();
+        return;
       }
       if (res.body.enroll) {
         // The password stays in the form: it is sent again together with the first code.
@@ -143,6 +147,9 @@
     function page(offset) {
       return api('GET', '/api/admin/responses' + (offset ? '?offset=' + offset : '')).then(function (res) {
         if (res.status === 401) { showLogin(state.user ? 'הכניסה פגה. היכנסו שוב.' : ''); return; }
+        if (res.status === 403 && res.body.error === 'must_change') {
+          return api('GET', '/api/admin/me').then(function (me) { showMust(me.body.user || '', ''); });
+        }
         if (res.status !== 200 || !res.body.ok) {
           if (state.user) { alertDash(describe(res)); return; }
           show('login'); var e = $('err-login'); e.textContent = describe(res); e.hidden = false; return;
@@ -435,13 +442,55 @@
   $('sheet-print').addEventListener('click', function () { window.print(); });
   $('sheet-back').addEventListener('click', function () { empty($('sheet')); show('dash'); });
 
+  // ---- first sign-in: choose your own password ----
+  function showMust(user, current) {
+    resetState();
+    empty($('a-rows')); empty($('a-bld')); empty($('sheet'));
+    clearAccountUi();
+    $('must-user').value = user || '';
+    $('must-current').value = current || '';
+    $('must-new').value = ''; $('must-again').value = '';
+    $('err-must').hidden = true;
+    show('must');
+    (current ? $('must-new') : $('must-current')).focus();
+  }
+  var WEAK_TEXT = 'חלשה מדי. צריך לפחות 8 תווים, לא רצף או חזרה כמו 12345678, לא סיסמה נפוצה ולא חלק משם המשתמש.';
+
+  $('must-form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var err = $('err-must'), btn = $('must-btn');
+    var current = $('must-current').value, next = $('must-new').value, again = $('must-again').value;
+    function fail(text) { err.textContent = text; err.hidden = false; }
+    if (!current) return fail('הקלידו את הסיסמה הראשונית שקיבלתם.');
+    if (next.length < 8) return fail('הסיסמה החדשה קצרה מדי: לפחות 8 תווים.');
+    if (next !== again) return fail('שתי ההקלדות של הסיסמה החדשה לא זהות.');
+    err.hidden = true; btn.disabled = true;
+    api('POST', '/api/admin/password', { current: current, next: next }).then(function (res) {
+      btn.disabled = false;
+      if (res.status === 401) { showLogin('הכניסה פגה. היכנסו שוב.'); return; }
+      if (res.status === 200 && res.body.ok) {
+        $('must-current').value = ''; $('must-new').value = ''; $('must-again').value = '';
+        $('boot').hidden = false; $('must').hidden = true;
+        return load();
+      }
+      if (res.status === 403 && res.body.error === 'password') { $('must-current').value = ''; return fail('הסיסמה הראשונית שגויה.'); }
+      if (res.body.error === 'weak') return fail('הסיסמה החדשה ' + WEAK_TEXT);
+      if (res.body.error === 'same') return fail('בחרו סיסמה שונה מהסיסמה הראשונית.');
+      if (res.status === 429) return fail(tooManyText(res));
+      fail(describe(res));
+    }, function () { btn.disabled = false; fail('אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.'); });
+  });
+  $('must-logout').addEventListener('click', function () {
+    api('POST', '/api/admin/logout', {}).then(function () { showLogin('יצאתם מהניהול.'); }, function () { showLogin(''); });
+  });
+
   // ---- my password ----
   function tooManyText(res) {
     var mins = Math.max(1, Math.ceil((res.body.retryAfter || 60) / 60));
     return 'יותר מדי ניסיונות עם סיסמה שגויה. נסו שוב בעוד ' + (mins === 1 ? 'דקה' : mins + ' דקות') + '.';
   }
   function clearAccountUi() {
-    ['pw-current', 'pw-new', 'pw-again', 'u-pass', 'u-name'].forEach(function (id) { $(id).value = ''; });
+    ['pw-current', 'pw-new', 'pw-again', 'u-pass', 'u-name', 'u-initial', 'must-user', 'must-current', 'must-new', 'must-again'].forEach(function (id) { $(id).value = ''; });
     $('pw-user').value = '';
     $('err-pw').hidden = true; $('ok-pw').textContent = '';
     $('err-users').hidden = true; $('u-note').textContent = '';
@@ -457,7 +506,7 @@
     function fail(text) { err.textContent = text; err.hidden = false; }
     okNote.textContent = '';
     if (!current) return fail('הקלידו את הסיסמה הנוכחית.');
-    if (next.length < 10) return fail('הסיסמה החדשה קצרה מדי: לפחות 10 תווים.');
+    if (next.length < 8) return fail('הסיסמה החדשה קצרה מדי: לפחות 8 תווים.');
     if (next !== again) return fail('שתי ההקלדות של הסיסמה החדשה לא זהות.');
     err.hidden = true; btn.disabled = true;
     api('POST', '/api/admin/password', { current: current, next: next }).then(function (res) {
@@ -469,7 +518,7 @@
         return;
       }
       if (res.status === 403 && res.body.error === 'password') { $('pw-current').value = ''; return fail('הסיסמה הנוכחית שגויה.'); }
-      if (res.body.error === 'weak') return fail('הסיסמה החדשה חלשה מדי. צריך לפחות 10 תווים, לא רק ספרות, בלי שם המשתמש ובלי סיסמה נפוצה.');
+      if (res.body.error === 'weak') return fail('הסיסמה החדשה ' + WEAK_TEXT);
       if (res.body.error === 'same') return fail('הסיסמה החדשה זהה לנוכחית.');
       if (res.status === 429) return fail(tooManyText(res));
       fail(describe(res));
@@ -487,7 +536,7 @@
   function showTemp(info) {
     var on = Boolean(info && info.password);
     $('u-result').hidden = !on;
-    $('u-result-text').textContent = on ? 'סיסמה זמנית למשתמש ' + info.username + ':' : '';
+    $('u-result-text').textContent = on ? 'סיסמה ראשונית למשתמש ' + info.username + ':' : '';
     $('u-temp').textContent = on ? info.password : '';
     $('u-copy').textContent = 'העתקת הסיסמה';
     state.tempPassword = on ? info.password : '';
@@ -532,18 +581,19 @@
     });
   }
 
-  function userAction(action, username, role) {
+  function userAction(action, username, role, initial) {
     var pass = $('u-pass').value;
     $('u-note').textContent = '';
     if (!pass) { usersErr('כדי לאשר את הפעולה, הקלידו את הסיסמה שלך בשדה "הסיסמה שלך".'); $('u-pass').focus(); return; }
     usersErr('');
     var body = { action: action, username: username, password: pass };
     if (role) body.role = role;
+    if (initial) body.initial = initial;
     return api('POST', '/api/admin/users', body).then(function (res) {
       state.pendingUser = null;
       if (res.status === 401) { showLogin('הכניסה פגה. היכנסו שוב.'); return; }
       if (res.status === 200 && res.body.ok) {
-        $('u-pass').value = ''; $('u-name').value = '';
+        $('u-pass').value = ''; $('u-name').value = ''; $('u-initial').value = '';
         if (res.body.password) showTemp(res.body);
         else {
           showTemp(null);
@@ -558,6 +608,7 @@
       else if (res.status === 409) usersErr('שם המשתמש הזה כבר קיים.');
       else if (res.status === 404) { usersErr('המשתמש כבר לא קיים.'); return loadUsers(); }
       else if (res.body.error === 'username') usersErr('שם משתמש לא תקין. מותר: 3 עד 40 תווים, אותיות באנגלית, ספרות, נקודה ומקף.');
+      else if (res.body.error === 'weak_initial') usersErr('הסיסמה הראשונית ' + WEAK_TEXT);
       else if (res.body.error === 'self') usersErr('את הפעולה הזאת אי אפשר לעשות על החשבון שלך.');
       else if (res.body.error === 'limit') usersErr('הגעתם למספר המשתמשים המרבי. הסירו משתמש כדי להוסיף אחר.');
       else if (res.status === 429) usersErr(tooManyText(res));
@@ -567,9 +618,12 @@
 
   $('user-form').addEventListener('submit', function (ev) {
     ev.preventDefault();
-    var name = $('u-name').value.trim().toLowerCase();
+    // "Dana Levi" becomes the account dana.levi, the same way the sign-in form reads it.
+    var name = $('u-name').value.trim().toLowerCase().replace(/\s+/g, '.');
+    var initial = $('u-initial').value;
     if (!/^[a-z0-9._-]{3,40}$/.test(name)) { usersErr('שם משתמש לא תקין. מותר: 3 עד 40 תווים, אותיות באנגלית, ספרות, נקודה ומקף.'); $('u-name').focus(); return; }
-    userAction('add', name, $('u-role').value === 'admin' ? 'admin' : 'viewer');
+    if (initial && initial.length < 8) { usersErr('הסיסמה הראשונית קצרה מדי: לפחות 8 תווים, או השאירו את השדה ריק.'); $('u-initial').focus(); return; }
+    userAction('add', name, $('u-role').value === 'admin' ? 'admin' : 'viewer', initial);
   });
 
   // ---- start ----

@@ -67,6 +67,33 @@
     </form>
   </section>
 
+  <section class="card gate" id="must" aria-labelledby="must-h" hidden>
+    <h2 id="must-h">בחירת סיסמה</h2>
+    <p>הסיסמה שנכנסתם איתה היא סיסמה ראשונית בלבד. כדי להמשיך, בחרו סיסמה משלכם.</p>
+    <form id="must-form" class="stack" novalidate>
+      <div class="field">
+        <label for="must-user">שם משתמש</label>
+        <input type="text" id="must-user" name="username" autocomplete="username" class="ltr" readonly>
+      </div>
+      <div class="field">
+        <label for="must-current">הסיסמה הראשונית</label>
+        <input type="password" id="must-current" name="current-password" autocomplete="current-password" maxlength="200" class="ltr">
+      </div>
+      <div class="field">
+        <label for="must-new">סיסמה חדשה</label>
+        <input type="password" id="must-new" name="new-password" autocomplete="new-password" maxlength="200" class="ltr">
+        <p class="hint">לפחות 8 תווים. לא רצף כמו 12345678, ולא השם שלכם.</p>
+      </div>
+      <div class="field">
+        <label for="must-again">הסיסמה החדשה שוב</label>
+        <input type="password" id="must-again" name="new-password-again" autocomplete="new-password" maxlength="200" class="ltr">
+      </div>
+      <p class="err" id="err-must" role="alert" hidden></p>
+      <button type="submit" class="btn primary" id="must-btn">שמירה וכניסה</button>
+      <button type="button" class="btn ghost" id="must-logout">יציאה</button>
+    </form>
+  </section>
+
   <div id="dash" class="stack" hidden>
     <div class="dash-head">
       <h2>תמונת מצב</h2>
@@ -139,7 +166,7 @@
         <div class="field">
           <label for="pw-new">סיסמה חדשה</label>
           <input type="password" id="pw-new" name="new-password" autocomplete="new-password" maxlength="200" class="ltr">
-          <p class="hint">לפחות 10 תווים, ולא רק ספרות. הכי בטוח: לתת לטלפון להציע סיסמה ולשמור אותה.</p>
+          <p class="hint">לפחות 8 תווים. לא רצף כמו 12345678, ולא השם שלכם. הכי בטוח: לתת לטלפון להציע סיסמה ולשמור אותה.</p>
         </div>
         <div class="field">
           <label for="pw-again">הסיסמה החדשה שוב</label>
@@ -164,7 +191,7 @@
         <p id="u-result-text"></p>
         <span class="enroll-key ltr" id="u-temp"></span>
         <button type="button" class="btn ghost small" id="u-copy">העתקת הסיסמה</button>
-        <p class="hint">הסיסמה מוצגת רק עכשיו. העבירו אותה למשתמש בצורה פרטית. בכניסה הראשונה הוא יחבר אפליקציית אימות משלו, ואחר כך יוכל להחליף סיסמה.</p>
+        <p class="hint">הסיסמה מוצגת רק עכשיו. העבירו אותה למשתמש בצורה פרטית. בכניסה הראשונה הוא יחבר אפליקציית אימות משלו ויחויב לבחור סיסמה חדשה. סיסמה ראשונית שלא השתמשו בה תוך שבוע מפסיקה לעבוד.</p>
       </div>
       <p class="toast" id="u-note" role="status"></p>
       <div class="table-wrap">
@@ -178,7 +205,12 @@
         <div class="field">
           <label for="u-name">שם משתמש</label>
           <input type="text" id="u-name" name="new-username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" class="ltr">
-          <p class="hint">3 עד 40 תווים: אותיות באנגלית, ספרות, נקודה ומקף.</p>
+          <p class="hint">3 עד 40 תווים: אותיות באנגלית, ספרות, נקודה ומקף. רווח נשמר כנקודה.</p>
+        </div>
+        <div class="field">
+          <label for="u-initial">סיסמה ראשונית (לא חובה)</label>
+          <input type="text" id="u-initial" name="initial-password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200" class="ltr">
+          <p class="hint">אם תשאירו ריק, האתר ייצור סיסמה אקראית. בכל מקרה המשתמש יחויב לבחור סיסמה משלו בכניסה הראשונה.</p>
         </div>
         <div class="field">
           <label for="u-role">הרשאה</label>

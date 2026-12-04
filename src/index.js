@@ -219,7 +219,7 @@ async function masterKey(env) {
 // For the health check: a version number of this code, and the moment the encryption key was
 // created. That moment must stay the same for the life of the site. If it ever changes, the site
 // has been pointed at a different (empty) key database.
-const BUILD = 4;
+const BUILD = 5;
 const vaultSince = new WeakMap();
 
 async function installedAt(env) {
@@ -313,7 +313,7 @@ function cleanUsers(arr) {
   return arr
     .filter((u) => u && typeof u.u === 'string' && /^[a-z0-9._-]{3,40}$/i.test(u.u) && typeof u.pw === 'string'
       && (u.totp === undefined || typeof u.totp === 'string'))
-    .map((u) => ({ u: u.u.toLowerCase(), pw: u.pw, totp: u.totp || null }));
+    .map((u) => ({ u: u.u.toLowerCase(), pw: u.pw, totp: u.totp || null, mustChange: u.mustChange === true }));
 }
 
 function adminUsers(env) {
@@ -329,21 +329,35 @@ function adminUsers(env) {
 const USERNAME = /^[a-z0-9._-]{3,40}$/;
 const ROLES = ['admin', 'viewer']; // admin: everything. viewer: sees the responses, changes nothing.
 
+// People type their name the way they think of it: "Dana Levi" is the account dana.levi.
+function normalizeUsername(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, '.').slice(0, 40) : '';
+}
+
 /**
  * The account behind a username, or null. Accounts added or changed on the site live in the
  * database and win over a built-in account of the same name; a removed account is a row with
  * active = 0, which also keeps a built-in one from coming back.
+ *
+ * mustChange: the password was handed out by someone else (a starting password, or one set by
+ * an admin), so the user has to choose their own before anything else. issuedAt says when it was
+ * handed out; a starting password that nobody used for a week stops working.
  */
 async function findAccount(env, keys, username) {
   const builtin = adminUsers(env).find((u) => u.u === username) || null;
   if (!USERNAME.test(username)) return null;
-  const row = await env.DB.prepare('SELECT pw, role, active FROM admins WHERE username = ?1').bind(username).first();
-  if (!row) return builtin ? { u: builtin.u, pw: builtin.pw, role: 'admin', totp: builtin.totp, builtin: true } : null;
+  const row = await env.DB.prepare('SELECT pw, role, active, created_at, pw_changed_at FROM admins WHERE username = ?1').bind(username).first();
+  if (!row) {
+    return builtin ? { u: builtin.u, pw: builtin.pw, role: 'admin', totp: builtin.totp, builtin: true, mustChange: builtin.mustChange, issuedAt: null } : null;
+  }
   if (!row.active) return null;
   let pw = null;
   try { pw = await decryptJson(keys.aes, row.pw, 'pw|' + username); } catch { pw = null; }
   if (typeof pw !== 'string') return null;
-  return { u: username, pw, role: row.role === 'viewer' ? 'viewer' : 'admin', totp: builtin ? builtin.totp : null, builtin: false };
+  return {
+    u: username, pw, role: row.role === 'viewer' ? 'viewer' : 'admin', totp: builtin ? builtin.totp : null, builtin: false,
+    mustChange: row.pw_changed_at == null, issuedAt: row.created_at,
+  };
 }
 
 const TOTP_ISSUER = 'שער החניון - ניהול';
@@ -401,7 +415,7 @@ async function login(request, env, url) {
   const L = SITE.limits;
 
   const body = await readJson(request, 2048);
-  const username = typeof body.username === 'string' ? body.username.trim().toLowerCase().slice(0, 40) : '';
+  const username = normalizeUsername(body.username);
   const password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
   const code = typeof body.code === 'string' ? body.code.replace(/\s/g, '').slice(0, 6) : '';
 
@@ -415,9 +429,12 @@ async function login(request, env, url) {
   if (!adminUsers(env).length) throw new HttpError(503, 'not_configured');
   const known = await findAccount(env, keys, username);
   let user = known;
+  // A starting password that was never used goes stale; an admin has to issue a new one.
+  if (user && user.mustChange && user.issuedAt != null && now - user.issuedAt > SITE.limits.startingPasswordSeconds) user = null;
 
   // Both factors are always checked, whatever the outcome of the first.
   const pwOk = await verifyPassword(password, user ? user.pw : DUMMY_PW);
+  const mustChange = Boolean(user && user.mustChange);
 
   let secret = DUMMY_TOTP, enrolling = false;
   if (user && user.totp) secret = user.totp;
@@ -470,23 +487,29 @@ async function login(request, env, url) {
       .bind(idHash, user.u, now, now + SITE.session.absoluteSeconds),
     auditStmt(env, now, user.u, 'login', null, src),
   ]);
-  return json({ ok: true, user: user.u, role: user.role }, 200, { 'Set-Cookie': sessionCookie(url, token, SITE.session.absoluteSeconds) });
+  return json({ ok: true, user: user.u, role: user.role, mustChange }, 200, { 'Set-Cookie': sessionCookie(url, token, SITE.session.absoluteSeconds) });
 }
 
-async function requireSession(request, env, url) {
+async function requireSession(request, env, url, allowMustChange = false) {
   const token = readCookie(request, cookieName(url));
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new HttpError(401, 'auth');
   if (!env.DB) throw new HttpError(503, 'not_configured');
   const now = nowSec();
   const idHash = await sha256Hex(token);
   const s = await env.DB.prepare(
-    `SELECT s.username, s.last_seen, s.expires_at, a.role AS role, a.active AS active
+    `SELECT s.username, s.last_seen, s.expires_at, a.role AS role, a.active AS active, a.pw_changed_at AS changed
      FROM sessions s LEFT JOIN admins a ON a.username = s.username WHERE s.id_hash = ?1`).bind(idHash).first();
   // The account is looked up on every request, so removing an account or changing its role
   // takes effect at once.
-  let role = null;
-  if (s && s.active != null) role = s.active ? (s.role === 'viewer' ? 'viewer' : 'admin') : null;
-  else if (s) role = adminUsers(env).some((u) => u.u === s.username) ? 'admin' : null;
+  let role = null, mustChange = false;
+  if (s && s.active != null) {
+    role = s.active ? (s.role === 'viewer' ? 'viewer' : 'admin') : null;
+    mustChange = s.changed == null;
+  } else if (s) {
+    const builtin = adminUsers(env).find((u) => u.u === s.username);
+    role = builtin ? 'admin' : null;
+    mustChange = Boolean(builtin && builtin.mustChange);
+  }
   const alive = s && role && s.expires_at > now && s.last_seen + SITE.session.idleSeconds > now;
   if (!alive) {
     if (s) await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?1').bind(idHash).run();
@@ -495,7 +518,9 @@ async function requireSession(request, env, url) {
   if (now - s.last_seen >= 60) {
     await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id_hash = ?2').bind(now, idHash).run();
   }
-  return { username: s.username, idHash, role };
+  // Until the user has chosen their own password, the session opens nothing but the password form.
+  if (mustChange && !allowMustChange) throw new HttpError(403, 'must_change');
+  return { username: s.username, idHash, role, mustChange };
 }
 
 function requireAdmin(sess) {
@@ -520,8 +545,8 @@ async function logout(request, env, url) {
 
 async function me(request, env, url) {
   assertSameOrigin(request, url, false);
-  const sess = await requireSession(request, env, url);
-  return json({ ok: true, user: sess.username, role: sess.role });
+  const sess = await requireSession(request, env, url, true);
+  return json({ ok: true, user: sess.username, role: sess.role, mustChange: sess.mustChange });
 }
 
 // ---- admin: passwords and accounts -----------------------------------------------------------
@@ -552,21 +577,30 @@ async function confirmPassword(request, env, keys, sess, password, now) {
   return { account, given, src };
 }
 
-// A password someone chose is never as strong as a random one. The floor here rules out the
-// worst; the second factor and the lockouts cover the rest.
+// A password someone chose is never as strong as a random one. The floor follows the usual
+// guidance for a password that is one of two factors and sits behind lockouts: eight characters
+// or more of any kind, minus the ones everybody tries first.
+const DIGIT_RUN = '01234567890123456789012345678901234567890';
+const DIGIT_RUN_BACK = DIGIT_RUN.split('').reverse().join('');
+const KEY_RUNS = ['qwertyuiopasdfghjklzxcvbnm', 'abcdefghijklmnopqrstuvwxyz', '1q2w3e4r5t6y7u8i9o0p', '1qaz2wsx3edc4rfv'];
+
 function passwordProblem(pw, username) {
   if (typeof pw !== 'string' || pw.length < SITE.limits.passwordMin || pw.length > 200) return 'weak';
-  if (new Set(pw).size < 5) return 'weak';
-  if (/^\d+$/.test(pw)) return 'weak';
+  if (new Set(pw).size < 5) return 'weak';                        // 11111111, 12121212, 11223344
+  if (/^(.+?)\1+$/.test(pw)) return 'weak';                       // 12341234, abcabcabc
   const low = pw.toLowerCase();
-  if (low.includes(username)) return 'weak';
-  if (/^(?:password|passw0rd|qwerty|qwertyuiop|abcdefghij|letmein|welcome|admin|shaar|sisma)[\d!.@#*]*$/.test(low)) return 'weak';
+  if (DIGIT_RUN.includes(low) || DIGIT_RUN_BACK.includes(low)) return 'weak'; // 12345678, 87654321
+  const letters = low.replace(/[\d!.@#*_-]+$/, '');                // "password2026!" is still "password"
+  if (letters.length >= 4 && KEY_RUNS.some((run) => run.includes(letters))) return 'weak';
+  if (/^(?:password|passw0rd|letmein|welcome|iloveyou|admin|shaar|sisma)$/.test(letters)) return 'weak';
+  // No part of the username (dana.levi: neither "dana" nor "levi").
+  if (username.split(/[._-]+/).some((part) => part.length >= 4 && low.includes(part))) return 'weak';
   return null;
 }
 
 async function changePassword(request, env, url) {
   assertSameOrigin(request, url, true);
-  const sess = await requireSession(request, env, url);
+  const sess = await requireSession(request, env, url, true);
   const keys = await getKeys(env);
   const now = nowSec();
   const body = await readJson(request, 2048);
@@ -627,9 +661,15 @@ async function manageUsers(request, env, url) {
   const body = await readJson(request, 2048);
   const action = body.action;
   if (!['add', 'remove', 'reset-password', 'reset-totp'].includes(action)) throw new HttpError(400, 'bad_request');
-  const target = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
+  const target = normalizeUsername(body.username);
   if (!USERNAME.test(target)) return json({ ok: false, error: 'username' }, 400);
   if (action === 'add' && !ROLES.includes(body.role)) throw new HttpError(400, 'bad_request');
+  // The starting password: the admin may choose one, otherwise a random one is made. Either way
+  // the user must replace it at the first sign-in, and it stops working if unused for a week.
+  const chosen = typeof body.initial === 'string' && body.initial !== '' ? body.initial : null;
+  if ((action === 'add' || action === 'reset-password') && chosen !== null && passwordProblem(chosen, target)) {
+    return json({ ok: false, error: 'weak_initial' }, 400);
+  }
 
   const { src } = await confirmPassword(request, env, keys, sess, body.password, now);
   const existing = await findAccount(env, keys, target);
@@ -645,8 +685,7 @@ async function manageUsers(request, env, url) {
   if (action === 'add') {
     if (existing) return json({ ok: false, error: 'exists' }, 409);
     if ((await allAccounts(env)).length >= SITE.limits.adminAccounts) return json({ ok: false, error: 'limit' }, 400);
-    // The new user gets a random password to start with, shown once to whoever added them.
-    const temp = randomPassword(16);
+    const temp = chosen !== null ? chosen : randomPassword(16);
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO admins (username, pw, role, active, created_at, created_by, pw_changed_at) VALUES (?1, ?2, ?3, 1, ?4, ?5, NULL)
@@ -676,11 +715,11 @@ async function manageUsers(request, env, url) {
   }
 
   if (action === 'reset-password') {
-    const temp = randomPassword(16);
+    const temp = chosen !== null ? chosen : randomPassword(16);
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO admins (username, pw, role, active, created_at, created_by, pw_changed_at) VALUES (?1, ?2, ?3, 1, ?4, ?5, NULL)
-         ON CONFLICT (username) DO UPDATE SET pw = excluded.pw, pw_changed_at = NULL`)
+         ON CONFLICT (username) DO UPDATE SET pw = excluded.pw, pw_changed_at = NULL, created_at = excluded.created_at`)
         .bind(target, await encryptJson(keys.aes, await hashPassword(temp), aad), existing.role, now, sess.username),
       endSessions,
       auditStmt(env, now, sess.username, 'password_reset', target, src),

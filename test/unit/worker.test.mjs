@@ -301,7 +301,7 @@ test('login needs the right username, password and one-time code, and failures l
 test('successful login sets a hardened cookie; only a hash of the token is stored', async () => {
   const env = makeEnv();
   const s = await login(env);
-  assert.equal(s.status, 200); assert.deepEqual(s.data, { ok: true, user: 'manager', role: 'admin' });
+  assert.equal(s.status, 200); assert.deepEqual(s.data, { ok: true, user: 'manager', role: 'admin', mustChange: false });
   assert.match(s.setCookie, /^__Host-gate_sid=[A-Za-z0-9_-]{43}; /);
   for (const attr of ['Path=/', 'HttpOnly', 'Secure', 'SameSite=Strict', 'Max-Age=28800']) assert.ok(s.setCookie.includes(attr), attr);
   assert.ok(!/Domain=/i.test(s.setCookie));

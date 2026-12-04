@@ -48,6 +48,8 @@ export const SCHEMA = [
   // replaces a built-in account of the same name (src/admins.js). The password hash is stored
   // encrypted, so a copy of this database alone gives nothing to guess passwords against.
   // A removed account stays as a row with active = 0, so that a built-in one does not come back.
+  // pw_changed_at is empty while the password is one that was handed out (the user must choose
+  // their own at the next sign-in); created_at is then the moment it was handed out.
   `CREATE TABLE IF NOT EXISTS admins (
     username      TEXT PRIMARY KEY,
     pw            TEXT NOT NULL,

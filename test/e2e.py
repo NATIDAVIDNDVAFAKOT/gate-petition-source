@@ -246,15 +246,20 @@ async def main():
         await ad.fill("#u-pass", "not-my-password"); await ad.click("#u-add"); await ad.wait_for_selector("#err-users:not([hidden])")
         async def wrong_pw_shown(): return "שגויה" in await ad.inner_text("#err-users")
         ok("a wrong password is refused and nothing is added", await until(wrong_pw_shown) and await ad.locator("#u-rows > tr").count() == 1)
-        await ad.fill("#u-name", "Bad Name"); await ad.fill("#u-pass", PASS); await ad.click("#u-add")
+        await ad.fill("#u-name", "Bad/Name"); await ad.fill("#u-pass", PASS); await ad.click("#u-add")
         ok("an invalid username is caught", "לא תקין" in await ad.inner_text("#err-users"))
-        await ad.fill("#u-name", "viewer.e2e"); await ad.select_option("#u-role", "viewer"); await ad.fill("#u-pass", PASS); await ad.click("#u-add")
+        await ad.fill("#u-name", "Viewer E2E"); await ad.select_option("#u-role", "viewer"); await ad.fill("#u-initial", "1234"); await ad.fill("#u-pass", PASS); await ad.click("#u-add")
+        ok("a starting password that is too short is caught", "קצרה" in await ad.inner_text("#err-users"))
+        await ad.fill("#u-initial", "12345678"); await ad.click("#u-add")
+        async def weak_initial(): return "חלשה" in await ad.inner_text("#err-users")
+        ok("a starting password that is a pattern is refused by the server", await until(weak_initial) and await ad.locator("#u-rows > tr").count() == 1)
+        temp = "shalom-" + str(int(time.time()) % 100000)
+        await ad.fill("#u-initial", temp); await ad.fill("#u-pass", PASS); await ad.click("#u-add")
         await ad.wait_for_selector("#u-result:not([hidden])", timeout=8000)
-        temp = (await ad.inner_text("#u-temp")).strip()
         async def two_user_rows(): return await ad.locator("#u-rows > tr").count() == 2
-        ok("adding a viewer shows a one-time password and the new row", len(temp) == 16 and temp.isalnum() and await until(two_user_rows)
+        ok("adding a viewer with a name typed with a space and a chosen starting password", (await ad.inner_text("#u-temp")).strip() == temp and await until(two_user_rows)
            and "viewer.e2e" in await ad.inner_text("#u-result-text") and "צופה" in await ad.inner_text("#u-rows"))
-        ok("my password is cleared from the form after use", await ad.input_value("#u-pass") == "" and await ad.input_value("#u-name") == "")
+        ok("the form is cleared after use", await ad.input_value("#u-pass") == "" and await ad.input_value("#u-name") == "" and await ad.input_value("#u-initial") == "")
         await shot(ad, "admin-users.png", full=True)
 
         # change my own password
@@ -268,7 +273,7 @@ async def main():
         ok("a wrong current password is refused and the session stays open", await until(current_wrong) and await ad.is_visible("#dash"))
         await ad.fill("#pw-current", PASS); await ad.fill("#pw-new", "12345678901234"); await ad.fill("#pw-again", "12345678901234"); await ad.click("#pw-btn")
         async def weak_shown(): return "חלשה" in await ad.inner_text("#err-pw")
-        ok("a digits-only password is refused by the server", await until(weak_shown))
+        ok("a password that is a run of digits is refused by the server", await until(weak_shown))
         await ad.fill("#pw-current", PASS); await ad.fill("#pw-new", PASS2); await ad.fill("#pw-again", PASS2); await ad.click("#pw-btn")
         async def changed(): return "הוחלפה" in await ad.inner_text("#ok-pw")
         ok("the password is changed and the fields are cleared", await until(changed) and await ad.input_value("#pw-new") == "" and not await ad.is_visible("#err-pw"))
@@ -277,14 +282,35 @@ async def main():
         vctx = await browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, locale="he-IL")
         vw = await vctx.new_page(); watch(vw)
         await vw.goto(BASE + "/admin"); await vw.wait_for_selector("#login:not([hidden])", timeout=8000)
-        await vw.fill("#username", "viewer.e2e"); await vw.fill("#password", temp); await vw.click("#login-btn")
+        await vw.fill("#username", "Viewer E2E"); await vw.fill("#password", temp); await vw.click("#login-btn")
         await vw.wait_for_selector("#enroll:not([hidden])", timeout=8000)
         vsecret = (await vw.inner_text("#enroll-secret")).replace(" ", "").strip()
         for shift in (0, 1, -1):
             await vw.fill("#otp", code_for(vsecret, shift)); await vw.click("#login-btn")
-            try: await vw.wait_for_selector("#dash:not([hidden])", timeout=6000); break
+            try: await vw.wait_for_selector("#must:not([hidden])", timeout=6000); break
             except Exception: pass
-        ok("a new user signs in with the one-time password and connects their own app", await vw.is_visible("#dash") and "(צופה)" in await vw.inner_text("#who"))
+        ok("a new user connects their own app and is then asked to choose a password, before seeing anything",
+           await vw.is_visible("#must") and not await vw.is_visible("#dash") and await vw.locator("#a-rows tr").count() == 0
+           and await vw.input_value("#must-user") == "viewer.e2e" and await vw.input_value("#must-current") == temp)
+        await shot(vw, "viewer-must-change.png", full=True)
+        await vw.reload(); await vw.wait_for_selector("#must:not([hidden])", timeout=8000)
+        ok("reloading does not get around it, and the starting password is not kept in the page", not await vw.is_visible("#dash") and await vw.input_value("#must-current") == "" and await vw.input_value("#must-user") == "viewer.e2e")
+        VPASS = "tzofe-own-" + str(int(time.time()))
+        await vw.fill("#must-current", temp); await vw.fill("#must-new", temp); await vw.fill("#must-again", temp); await vw.click("#must-btn")
+        async def same_refused(): return "שונה" in await vw.inner_text("#err-must")
+        for _ in range(40):
+            if await same_refused(): break
+            await vw.wait_for_timeout(200)
+        ok("keeping the starting password is refused", await same_refused() and await vw.is_visible("#must"))
+        await vw.fill("#must-new", "viewer-e2e-123"); await vw.fill("#must-again", "viewer-e2e-123"); await vw.click("#must-btn")
+        async def name_refused(): return "חלשה" in await vw.inner_text("#err-must")
+        for _ in range(40):
+            if await name_refused(): break
+            await vw.wait_for_timeout(200)
+        ok("a password built from the username is refused", await name_refused())
+        await vw.fill("#must-new", VPASS); await vw.fill("#must-again", VPASS); await vw.click("#must-btn")
+        await vw.wait_for_selector("#dash:not([hidden])", timeout=8000)
+        ok("after choosing a password the new user gets in", await vw.is_visible("#dash") and "(צופה)" in await vw.inner_text("#who") and not await vw.is_visible("#must"))
         ok("a viewer does not get the users card", not await vw.is_visible("#users-card") and await vw.locator("#u-rows > tr").count() == 0)
         await vw.locator("#a-rows > tr:not(.detail)").first.locator("button").click()
         ok("a viewer can open details but has no delete button", await vw.get_by_text('הצגת ת"ז מלאה וחתימה').is_visible() and await vw.get_by_text("מחיקת התשובה").count() == 0)
@@ -306,13 +332,13 @@ async def main():
         vrow = ad.locator("#u-rows > tr", has_text="viewer.e2e")
         await vrow.get_by_text("הסרה").click(); await ad.fill("#u-pass", PASS2); await vrow.get_by_role("button", name="כן").click()
         ok("the removed user disappears from the list", await until(one_user_row) and "הוסר" in await ad.inner_text("#u-note"))
-        await vw.fill("#username", "viewer.e2e"); await vw.fill("#password", temp); await vw.fill("#otp", ""); await vw.click("#login-btn")
+        await vw.fill("#username", "viewer.e2e"); await vw.fill("#password", VPASS); await vw.fill("#otp", ""); await vw.click("#login-btn")
         await vw.wait_for_selector("#err-login:not([hidden])", timeout=8000)
         ok("a removed user cannot sign in", not await vw.is_visible("#dash") and not await vw.is_visible("#enroll"))
         await vctx.close()
 
         await ad.click("#logout-btn"); await ad.wait_for_selector("#login:not([hidden])", timeout=8000)
-        ok("after sign-out the account forms are empty too", await ad.input_value("#pw-user") == "" and await ad.locator("#u-rows > tr").count() == 0 and not await ad.is_visible("#u-result") and await ad.inner_text("#u-temp") == "")
+        ok("after sign-out the account forms are empty too", await ad.input_value("#pw-user") == "" and await ad.locator("#u-rows > tr").count() == 0 and not await ad.is_visible("#u-result") and await ad.inner_text("#u-temp") == "" and not await ad.is_visible("#must"))
         ok("after sign-out no resident data is left in the page", await ad.locator("#a-rows tr").count() == 0 and "מזרחי" not in await ad.content())
         await ad.reload(); await ad.wait_for_selector("#login:not([hidden])", timeout=8000)
         ok("after sign-out the admin page asks for sign-in again", not await ad.is_visible("#dash"))
